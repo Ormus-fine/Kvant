@@ -206,6 +206,25 @@ def decode(code: bytes, pc: int):
     decode(bytes([0x2B, 0, 8, 1]), 0)      ->  ('CALL', [8, 1], 4)
     """
     # TODO 2.1  Не забудьте: i32 — со знаком (int.from_bytes(..., 'big', signed=True)).
+    if pc<0 or pc>=len(code):
+        return None
+
+    if code[pc] not in OPCODES:
+        return None
+
+    name, form = OPCODES[code[pc]]
+    p = pc + 1
+    args = []
+    for t in form:
+        size = OPERAND_SIZE[t]
+        if(t=='i'):
+            arg = int.from_bytes(code[p:p+size],'big',signed=True)
+        else:
+            arg = int.from_bytes(code[p:p+size],'big')
+    # прочитать code[p:p+size] как число (signed — только для 'i'), добавить в args
+        p += size
+        args.append(command)
+    return name, args, p
     raise NotImplementedError('Глава 2: decode')
 
 
@@ -221,6 +240,30 @@ def disassemble(cart: Cartridge) -> str:
     Неизвестный байт печатается как  ??      0x40  и разбор идёт дальше со следующего байта.
     """
     # TODO 2.2  Сделайте два прохода: сначала соберите адреса меток, потом печатайте.
+    code = cart.code
+    pc = 0
+    commands = []
+    labels = {cart.entry}
+    while pc<len(code):
+        decoded = decode(code,pc)
+
+        if decode is None:
+            commands.append((pc,None,code[pc]))
+            pc+=1
+            continue
+        name,args,p = decoded
+        commands.append((pc,name,args))
+
+        if name in ("JMP", "JZ", "JNZ", "CALL"):
+            labels.add(args[0])
+        pc = p
+
+    lines = []
+    for i in commands:
+        addr = i[0]
+
+        if addr in labels:
+
     raise NotImplementedError('Глава 2: disassemble')
 
 
