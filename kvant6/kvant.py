@@ -251,7 +251,7 @@ def disassemble(cart: Cartridge) -> str:
                              [f'0x{cart.code[pc]:02X}']))
             pc += 1
             continue
-
+         
         name, args, p = cmd
         commands.append((pc, name, args))
 
@@ -342,7 +342,26 @@ def java_mod(a: int, b: int) -> int:
 # Пока команды нет в словаре, машина честно останавливается на ней
 # с ошибкой «неизвестная команда 0x40».
 
-HIDDEN = {}
+def x1(a, b):
+    return max(a, b)
+
+
+def x2(a, b):
+    a = a & 0xFFFFFFFF
+    k = b & 31
+
+    return wrap32((a << k) | (a >> (32 - k)))
+
+
+def x3(a, b):
+    return a & b
+
+
+HIDDEN = {
+    'X1': x1,
+    'X2': x2,
+    'X3': x3
+}
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -387,10 +406,16 @@ class Heap:
         #           записать в self.log (vm.steps, self.used, 'alloc').
         # TODO 6.3  Перед созданием: если не no_limit и used + (n+1) > capacity —
         #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
+
         if not isinstance(n, int) or n < 1 or n > 4096:
             raise VMError('неверный размер массива')
 
         # TODO 6.3
+        if not self.no_limit and self.used + n + 1 > self.capacity:
+            self.collect(vm)
+
+            if self.used + n + 1 > self.capacity:
+                raise VMError('OUT OF MEMORY')
 
         obj = HeapObject(n, fill)
 
@@ -411,7 +436,39 @@ class Heap:
         #           3) очистка: непомеченные -> alive = False, вернуть их слоты,
         #              помеченным снять пометку
         #           4) запись в log (vm.steps, used, 'gc_after')
-        raise NotImplementedError('Глава 6: Heap.collect')
+        self.gc_count += 1
+        self.log.append((vm.steps, self.used, 'gc_before'))
+
+        todo = [v for v in vm.roots()
+                if isinstance(v, HeapObject)]
+
+        while todo:
+            obj = todo.pop()
+
+            if obj.marked:
+                continue
+
+            obj.marked = True
+
+            for v in obj.items:
+                if isinstance(v, HeapObject):
+                    todo.append(v)
+
+        kept = []
+
+        for obj in self.objects:
+            if obj.marked:
+                obj.marked = False
+                kept.append(obj)
+
+            else:
+                obj.alive = False
+                self.used -= len(obj.items) + 1
+                self.freed += 1
+
+        self.objects = kept
+
+        self.log.append((vm.steps, self.used, 'gc_after'))
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -822,8 +879,12 @@ class VM:
     def roots(self):
         """Все значения, с которых сборщик начинает обход:
         стек операндов, локальные ВСЕХ кадров, глобальные."""
-        # TODO 6.1  Удобно сделать генератором:  yield from self.stack  и т. д.
-        raise NotImplementedError('Глава 6: VM.roots')
+        yield from self.stack
+
+        for f in self.frames:
+            yield from f.locals
+
+        yield from self.globals
 
 
 def _short(v):
@@ -862,6 +923,34 @@ def save_png(screen, path, scale=10):
 def plot_heap(log, capacity, path):
     """График занятости кучи (глава 6). По горизонтали — номер команды, по вертикали — used."""
     # TODO 6.4  matplotlib: точки из log, линия ёмкости (axhline), моменты сборок.
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(11, 5))
+
+    x = [step for step, used, event in log]
+    y = [used for step, used, event in log]
+
+    ax.step(x, y, where='post', label='Занято')
+
+    ax.axhline(capacity, color='red',
+               linestyle='--', label='Ёмкость')
+
+    points = [(step, used) for step, used, event in log
+              if event == 'gc_after']
+
+    if points:
+        ax.scatter(*zip(*points), color='green',
+                   s=12, label='После сборки')
+
+    ax.set_xlabel('Номер команды')
+    ax.set_ylabel('Занято слотов')
+
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(path, dpi=160)
+
+    plt.close(fig)
     print('(график кучи ещё не написан — глава 6)')
 
 
